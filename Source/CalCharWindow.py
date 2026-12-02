@@ -19,6 +19,7 @@ from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
 from Source.ConfigFile import ConfigFile
 from Source.Controller import Controller
 from Source.CalibrationFileReader import CalibrationFileReader
+from Source.SeaBASSHeader import SeaBASSHeader
 from Source import PACKAGE_DIR as CODE_HOME
 
 from ocdb.api.OCDBApi import new_api, OCDBApi
@@ -80,7 +81,7 @@ class CalCharWindow(QtWidgets.QDialog):
         self.finished.connect(self.worker_done)
 
         # Define path to local repository of FidRadDB sensor-specific files.
-        if ConfigFile.settings['SensorType'].lower() == "trios es only" or ConfigFile.settings['SensorType'].lower() == "sorad":
+        if ConfigFile.settings['SensorType'].lower() in ["trios es only","sorad"]:
             sensor_type = 'TriOS'
         else:
             sensor_type = ConfigFile.settings['SensorType']
@@ -105,7 +106,7 @@ class CalCharWindow(QtWidgets.QDialog):
         self.ThermistorRadioButton = QtWidgets.QRadioButton("Internal Thermistor (SeaBird, DALEC, TriOS-G2)")
         # self.ThermistorRadioButton.setAutoExclusive(False)
         self.ThermistorRadioButton.clicked.connect(self.ThermistorRadioButtonClicked)
-        self.AirTempRadioButton = QtWidgets.QRadioButton("Air Temperature + 2.5 deg. C")
+        self.AirTempRadioButton = QtWidgets.QRadioButton("Air Temperature + 5.0 deg. C")
         self.AirTempRadioButton.clicked.connect(self.AirTempRadioButtonClicked)
         self.CapsOnFileRadioButton = QtWidgets.QRadioButton("Caps-on Dark File (T > 30 deg. C)")
         self.CapsOnFileRadioButton.clicked.connect(self.CapsOnFileRadioButtonClicked)
@@ -478,7 +479,7 @@ class CalCharWindow(QtWidgets.QDialog):
         ConfigFile.settings['num_of_sensors'] = n
 
     def ThermalStatusUpdate(self):
-        if ConfigFile.settings['SensorType'].lower() in ["trios"]: # Assume: TriOS is G1 and TriOS ES Only is G2
+        if ConfigFile.settings['SensorType'].lower() in ["trios","sorad"]: # Assume: TriOS is G1 and TriOS ES Only is G2
             self.ThermistorRadioButton.setDisabled(True)
             if ConfigFile.settings["fL1bThermal"] == 1:
                 # NOTE: This will need to be changed for G2
@@ -609,7 +610,10 @@ class CalCharWindow(QtWidgets.QDialog):
         _, missingFilesList = self.missing_FidRadDB_cal_char_files(out_of_thread=False)
 
         # Extract serial number and cal/char types from list of missing files.
-        serialNumber_calCharTypes = list(set(list(['_'.join(mf.split('_')[1:-1]) for mf in missingFilesList])))
+        # NOTE: This results in one format for files in FRDB, and another for files not found in FRDB.
+        #       We only want to fetch fetchable files, so only populate this for fetchable files.
+        serialNumber_calCharTypes = list(set(list(['_'.join(mf.split('_')[1:-1]) for mf in missingFilesList \
+                                                   if mf.startswith('CP_')])))
 
         # Nothing to download, return
         if len(missingFilesList) == 0:

@@ -266,6 +266,7 @@ class ProcessL2:
 
         threeCRho = int(ConfigFile.settings["bL23CRho"])
         ZhangRho = int(ConfigFile.settings["bL2Z17Rho"])
+        BulgarelliRho = int(ConfigFile.settings["bL2B26Rho"])
 
         # Root (new/output) groups:
         newReflectanceGroup = node.getGroup("REFLECTANCE")
@@ -460,7 +461,7 @@ class ProcessL2:
             ltUNC = xUNC[f'ltUNC_{sensor}']  # overwite normal instrument uncertainties during processing
             rhoUNC = xUNC[f'rhoUNC_{sensor}']
             for i, wvl in enumerate(waveSubset):
-                k = str(wvl)
+                k =  f'{wvl:.3f}'
                 if (any([wvl == float(x) for x in esXSlice]) and
                         any([wvl == float(x) for x in liXSlice]) and
                         any([wvl == float(x) for x in ltXSlice])):  # More robust (able to handle sensor and hyper bands
@@ -470,12 +471,11 @@ class ProcessL2:
                     else:  # apply the sensor specific Lw and Rrs uncertainties
                         lwUNC[k] = xUNC[f'lwUNC_{sensor}'][i]
                         rrsUNC[k] = xUNC[f'rrsUNC_{sensor}'][i]
-            #print(sensor+" rrsUNC")
-            #print(rrsUNC)
+
         else:
             # factory case
             for wvl in waveSubset:
-                k = str(wvl)
+                k =  f'{wvl:.3f}'
                 if (any([wvl == float(x) for x in esXSlice]) and
                         any([wvl == float(x) for x in liXSlice]) and
                         any([wvl == float(x) for x in ltXSlice])):  # old version had issues with '.0'
@@ -488,7 +488,7 @@ class ProcessL2:
 
         deleteKey = []
         for i, wvl in enumerate(waveSubset):  # loop through wavebands
-            k = str(wvl)
+            k =  f'{wvl:.3f}'
             if (any(wvl == float(x) for x in esXSlice) and
                 any(wvl == float(x) for x in liXSlice) and
                 any(wvl == float(x) for x in ltXSlice)):
@@ -577,7 +577,7 @@ class ProcessL2:
                 rrsRemainingSD = 0
                 nLwRemainingSD = 0
 
-                if ZhangRho or threeCRho:
+                if ZhangRho or threeCRho or BulgarelliRho:
                     # Only populate the valid wavelengths
                     if float(k) in waveSubset:
                         lw = lt - (rhoVec[k] * li)
@@ -671,7 +671,7 @@ class ProcessL2:
                         newLTUNCData.columns[k].append(ltUNC[k][0])
 
                     if sensor == 'HYPER':
-                        if ZhangRho or threeCRho:
+                        if ZhangRho or threeCRho or BulgarelliRho:
                             newRhoHyper.columns[k].append(rhoVec[k])
                             if xUNC is not None:  # TriOS factory does not require uncertainties
                                 newRhoUNCHyper.columns[k].append(xUNC[f'rhoUNC_{sensor}'][k])
@@ -705,6 +705,7 @@ class ProcessL2:
                 if sensor == 'HYPER':
                     del newRhoHyper.columns[key]
 
+        # TODO: tidy this up
         newESData.columnsToDataset()
         newLIData.columnsToDataset()
         newLTData.columnsToDataset()
@@ -768,7 +769,6 @@ class ProcessL2:
         """
         esXSlice = xSlice['es']  # mean
         esXmedian = xSlice['esMedian']
-        # esXRemaining = xSlice['esRemaining']
         esXstd = xSlice['esSTD']
 
         dateTime = timeObj['dateTime']
@@ -824,12 +824,12 @@ class ProcessL2:
         else:
             # factory case
             for wvl in waveSubset:
-                k = str(wvl)
+                k = f'{wvl:.3f}'
                 if any([wvl == float(x) for x in esXSlice]):
                     esUNC[k] = 0
 
         for wvl in waveSubset:
-            k = str(wvl)
+            k =  f'{wvl:.3f}'
             if any([wvl == float(x) for x in esXSlice]):
                 # Initialize the new dataset if this is the first slice
                 if k not in newESData.columns:
@@ -840,9 +840,6 @@ class ProcessL2:
 
                 # At this waveband (k); still using complete wavelength set
                 es = esXSlice[k][0]  # Always the zeroth element; i.e. XSlice data are independent of past slices and node
-                # esRemaining = np.asarray(esXRemaining[k])  # array of remaining ensemble values in this band
-                # f0 = F0[k]
-                # f0UNC = F0_unc[k]
 
                 esMedian = esXmedian[k][0]
                 esSTD = esXstd[k][0]
@@ -1130,6 +1127,7 @@ class ProcessL2:
         percent_lt = float(ConfigFile.settings["fL2PercentLt"])
         three_c_rho = int(ConfigFile.settings["bL23CRho"])
         zhang_rho = int(ConfigFile.settings["bL2Z17Rho"])
+        bulgarelli_rho = int(ConfigFile.settings["bL2B26Rho"])
         if ConfigFile.settings["SensorType"].lower() == "dalec":
             sensor, sensor_type = Dalec(), 'Dalec'
         elif ConfigFile.settings["SensorType"].lower() in ["sorad", "trios", "trios es only"]:
@@ -1180,7 +1178,7 @@ class ProcessL2:
             satellite_bands['Sentinel3'] = Weight_RSR.Sentinel3Bands()
 
         satellite_slice = {satellite: {k: convolve_to_satellite[satellite](sliceData) for k, sliceData in data_slice.items()}
-                                for satellite in convolve_to_satellite}
+                            for satellite in convolve_to_satellite}
 
         # %% Get indexes (y) of N darkest Lt frames
         # Default to all indexes if no LT data or percent_lt is not enabled
@@ -1247,10 +1245,16 @@ class ProcessL2:
             stats = sensor.generateSensorStats(node, sensor_type, raw_groups, raw_slices, wavelengths, y)
 
             if isinstance(stats, bool):
-                logging.writeLogFileAndPrint("***Warning***")
-                logging.writeLogFileAndPrint(f"ProcessL2.ensemblesReflectance: too few scans after glitter removal - iterating percent_lt to {percent_lt}")
                 percent_lt += 10
+                percentLtattr[attrEnsInd-1] = str(percent_lt)
+                logging.writeLogFileAndPrint("***Warning***")
+                logging.writeLogFileAndPrint(
+                    f"ProcessL2.ensemblesReflectance: too few scans after glitter removal - iterating percent_lt to {percent_lt}")
             else:
+                percentLtattr[attrEnsInd-1] = str(percent_lt)
+                for sensor_name, sensor_stats in stats.items():
+                    if np.any(sensor_stats['ave_Light'] < 0):
+                        print(f'WARNING: negative {sensor_name} stats')
                 break
         if ((isinstance(stats, bool) and stats is False) or  # possibly unnecessary - if stats is not an array then the process failed
                 not all([v for v in stats.values()])):  # check if stats was generated and return False if not
@@ -1280,6 +1284,7 @@ class ProcessL2:
 
         slice_std = {k: {str(wl): [std_interp[0]*np.average(data_slice[k][wl])] for wl, std_interp in stats[k]['Signal_std_Interpolated'].items()}
                     for k, sliceData in data_slice.items()}  # standard deviation is relative to signal - i.e. in %
+
         satellite_slice_std = {satellite: {k: convolve_to_satellite[satellite](sliceData)
                                 for k, sliceData in slice_std.items()}
                                 for satellite in convolve_to_satellite}
@@ -1354,7 +1359,7 @@ class ProcessL2:
             satellite_bands_subset[sat] = b[(350 <= b) & (b <= 1000)].tolist()
 
         # %% Format data and Propagate Uncertainties
-        # ** unpacks the values from dictionaries 
+        # ** unpacks the values from dictionaries
         x_slice = {
             **{k.lower(): v for k, v in slice_mean.items()},
             **{k.lower() + 'Median': v for k, v in slice_median.items()},
@@ -1458,7 +1463,7 @@ class ProcessL2:
                             for i, v in enumerate(satellite_bands_subset[satellite[:-1]]):
                                 if str(v) in vals['ES'].keys():
                                     # we must ensure the band is included in radiometry selection
-                                    f0_band[i] = satellite_f0[satellite[:-1]][str(v)]
+                                    f0_band[i] = satellite_f0[satellite[:-1]][f'{v:.3f}']
                             nlw_band = rrs_band * f0_band
                         except ValueError:
                             print("here")
@@ -1525,7 +1530,7 @@ class ProcessL2:
                 x_slice[k.lower() + 'Median'] = median[k]
                 x_slice[k.lower() + 'STD'] = std[k]
             sat_rho_vec = None
-            if zhang_rho or three_c_rho:
+            if zhang_rho or three_c_rho or bulgarelli_rho:
                 sat_rho_vec = convolve_to_satellite[sat](rho_vec)
                 sat_rho_vec = {key: value[0] for key, value in sat_rho_vec.items()}  # drop one level of list
             # NOTE: According to AR, this may not be a robust way of estimating convolved uncertainties.
@@ -1618,9 +1623,12 @@ class ProcessL2:
 
 
         elif method == "bulgarelli_rho":
-            #TODO: Populate this placeholder call to Propagate and RhoCorrections.D26Corr
-            rhoVector, rhoUNC = None,None
-
+            # Glint correction (rho) factors based on Bulgarelli et al. (2026) look-up tables
+            rhoVector, rhoUNC = RhoCorrections.BulgarelliCorr(wavelengths,
+                                                              anc_slice['SZA'],
+                                                              anc_slice['REL_AZ'],
+                                                              anc_slice['WINDSPEED'],
+                                                              anc_slice['AOD'])
 
 
         elif method == "mobley_rho":
@@ -1629,23 +1637,26 @@ class ProcessL2:
                 rho_uncertainty_obj = Propagate(M=100, cores=1)  # Standard number of draws for reasonable uncertainty estimates
             else:
                 rho_uncertainty_obj = None
+            SVA = ConfigFile.settings['fL2SVA']
             if 'AOD' in anc_slice:
                 rhoScalar, rhoUNC = RhoCorrections.M99Corr(anc_slice['WINDSPEED'], anc_slice['SZA'],
                                                            anc_slice['REL_AZ'],
                                                            rho_uncertainty_obj,
                                                            AOD=anc_slice['AOD'], cloud=anc_slice['CLOUD'],
                                                            wTemp=anc_slice['SST'],
-                                                           sal=anc_slice['SALINITY'], waveBands=wavelengths)
+                                                           sal=anc_slice['SALINITY'], waveBands=wavelengths,
+                                                           theta=SVA)
             else:
                 rhoScalar, rhoUNC = RhoCorrections.M99Corr(anc_slice['WINDSPEED'], anc_slice['SZA'],
-                                                           anc_slice['REL_AZ'],
-                                                           rho_uncertainty_obj)
+                                                            anc_slice['REL_AZ'],
+                                                            rho_uncertainty_obj,
+                                                            theta=SVA)
 
         # Format output
         if rhoVector is not None:
             rhoVec = {}
             for i, k in enumerate(wavelengths):
-                rhoVec[str(k)] = rhoVector[i]
+                rhoVec[f'{k:.3f}'] = rhoVector[i]
         else:
             rhoVec = None
 
@@ -1969,7 +1980,11 @@ class ProcessL2:
                             node.attributes[f'{sensorType}_STOP_PIXEL'] = grp.datasets[ds].attributes['CAL_STOP']
 
             # Carry over L1AQC data for use in uncertainty budgets
-            if grp.id.endswith('_L1AQC'): #or grp.id.startswith('SIXS_MODEL'):
+            if ConfigFile.settings['SensorType'].lower() == 'seabird':
+                testGroup = '_LIGHT_L1AQC'
+            else:
+                testGroup = '_L1AQC'
+            if grp.id.endswith(testGroup): #or grp.id.startswith('SIXS_MODEL'):
                 newGrp = node.addGroup(grp.id)
                 newGrp.copy(grp)
                 for ds in newGrp.datasets:
@@ -1978,8 +1993,8 @@ class ProcessL2:
                     node.attributes[f'{grp.id}_START_PIXEL'] = grp.attributes['CAL_START']
                     node.attributes[f'{grp.id}_STOP_PIXEL'] = grp.attributes['CAL_STOP']
                     node.attributes[f'{grp.id}_CalFileName'] = grp.attributes['CalFileName']
-                    if ConfigFile.settings['SensorType'].lower() != 'sorad':
-                        node.attributes[f'{grp.id}_CalibrationDate'] = grp.attributes['CalibrationDate'] # for now, skip sorad (not present)
+                    # if ConfigFile.settings['SensorType'].lower() != 'sorad':
+                    node.attributes[f'{grp.id}_CalibrationDate'] = grp.attributes['CalibrationDate'] 
 
         # Process stations, ensembles to reflectances, OC prods, etc.
         if not ProcessL2.stationsEnsemblesReflectance(node, root,station):
@@ -1996,6 +2011,8 @@ class ProcessL2:
                 gp.attributes['GLINT_CORR'] = 'Zhang et al. 2017'
             if ConfigFile.settings['bL2M99Rho']:
                 gp.attributes['GLINT_CORR'] = 'Mobley 1999'
+            if ConfigFile.settings['bL2B26Rho']:
+                gp.attributes['GLINT_CORR'] = 'Bulgarelli et al. 2026'
             if ConfigFile.settings['bL2PerformNIRCorrection']:
                 if ConfigFile.settings['bL2SimpleNIRCorrection']:
                     gp.attributes['NIR_RESID_CORR'] = 'Mueller and Austin 1995'

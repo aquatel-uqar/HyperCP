@@ -148,6 +148,15 @@ class Propagate:
 
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", category=UserWarning)
+            combined_array = np.array(mean_vals)
+            all_indices = np.argwhere(combined_array <0)
+            if all_indices.size != 0:
+                print('Negative mean values') # This will not crash MCP
+            combined_array = np.array(uncertainties)
+            all_indices = np.argwhere(combined_array <0)
+            if all_indices.size != 0:
+                print('Negative uncertainty values') # This will crash MCP
+
             unc = self.MCP.propagate_random(self.instruments,
                                             mean_vals,
                                             uncertainties,
@@ -454,6 +463,8 @@ class Propagate:
             AOD = 0.5
         if sza > 60:
             sza = 60
+        if sza < 10:
+            sza = 10
 
         # TODO: add more guards so we cannot go out of bounds when running MCP
 
@@ -491,7 +502,7 @@ class Propagate:
     def band_Conv_Sensor_S3A(Hyperspec, Wavelengths) -> np.array:
         """ band convolution of Rrs for S3A using Source.Weight_RSR"""
 
-        hyperspec_as_dict = {str(k): [val] for k, val in zip(Wavelengths, Hyperspec)}
+        hyperspec_as_dict = {f'{k:.3f}': [val] for k, val in zip(Wavelengths, Hyperspec)}
         rad_band = Weight_RSR.processSentinel3Bands(
             hyperspec_as_dict, sensor='A'
         )
@@ -501,7 +512,7 @@ class Propagate:
     def band_Conv_Sensor_S3B(Hyperspec, Wavelengths) -> np.array:
         """ band convolution of Rrs for S3B using Source.Weight_RSR"""
 
-        hyperspec_as_dict = {str(k): [val] for k, val in zip(Wavelengths, Hyperspec)}
+        hyperspec_as_dict = {f'{k:.3f}': [val] for k, val in zip(Wavelengths, Hyperspec)}
         rad_band = Weight_RSR.processSentinel3Bands(
             hyperspec_as_dict, sensor='B'
         )
@@ -511,7 +522,7 @@ class Propagate:
     def band_Conv_Sensor_AQUA(Hyperspec, Wavelengths) -> np.array:
         """ band convolution of Rrs for EOS-AQUA Modis using Source.Weight_RSR"""
 
-        hyperspec_as_dict = {str(k): [val] for k, val in zip(Wavelengths, Hyperspec)}
+        hyperspec_as_dict = {f'{k:.3f}': [val] for k, val in zip(Wavelengths, Hyperspec)}
         rad_band = Weight_RSR.processMODISBands(
             hyperspec_as_dict, sensor='A'
         )
@@ -521,7 +532,7 @@ class Propagate:
     def band_Conv_Sensor_TERRA(Hyperspec, Wavelengths) -> np.array:
         """ band convolution of Rrs for EOS-Terra Modis using Source.Weight_RSR"""
 
-        hyperspec_as_dict = {str(k): [val] for k, val in zip(Wavelengths, Hyperspec)}
+        hyperspec_as_dict = {f'{k:.3f}': [val] for k, val in zip(Wavelengths, Hyperspec)}
         rad_band = Weight_RSR.processMODISBands(
             hyperspec_as_dict, sensor='T'
         )
@@ -531,7 +542,7 @@ class Propagate:
     def band_Conv_Sensor_NOAA_J(Hyperspec, Wavelengths) -> np.array:
         """ band convolution of Rrs for NOAA Virrs using Source.Weight_RSR"""
 
-        hyperspec_as_dict = {str(k): [val] for k, val in zip(Wavelengths, Hyperspec)}
+        hyperspec_as_dict = {f'{k:.3f}': [val] for k, val in zip(Wavelengths, Hyperspec)}
         rad_band = Weight_RSR.processVIIRSBands(
             hyperspec_as_dict, sensor='J'  # uses else to identify, string does not matter
         )
@@ -541,7 +552,7 @@ class Propagate:
     def band_Conv_Sensor_NOAA_N(Hyperspec, Wavelengths) -> np.array:
         """ band convolution of Rrs for NOAA Virrs using Source.Weight_RSR"""
 
-        hyperspec_as_dict = {str(k): [val] for k, val in zip(Wavelengths, Hyperspec)}
+        hyperspec_as_dict = {f'{k:.3f}': [val] for k, val in zip(Wavelengths, Hyperspec)}
         rad_band = Weight_RSR.processVIIRSBands(
             hyperspec_as_dict, sensor='N'
         )
